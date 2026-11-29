@@ -14,7 +14,8 @@ import sys
 
 LABELS = {"plain MC": "Plain MC", "VEGAS": "VEGAS", "flow": "Flow", "tropical": "Tropical",
           "trop+VEGAS": "trop+VEGAS", "trop+flow": "trop+flow", "sector-hyb": "Sector hybrid",
-          "momtrop": "Momentum tropical", "mom-sector": "Momentum sector hybrid"}
+          "momtrop": "Momentum tropical", "mom-sector": "Momentum sector hybrid",
+          "full-hyb": "Full hybrid"}
 DIMS = {"param": {"triangle": 2, "kite": 4}, "mom": {"bubble": 4, "triangle": 4, "kite": 8}}
 
 
@@ -77,16 +78,18 @@ def build(res):
         mism = json.load(open("results_mismatched.json"))
     except FileNotFoundError:
         mism = []
-    rows = ["| Integrand, sampling graph | VEGAS | Flow | Momentum tropical | Momentum sector hybrid (pull) |",
-            "|---|---|---|---|---|"]
+    cols = ["momtrop", "mom-sector", "full-hyb"]
+    rows = ["| Integrand, sampling graph | VEGAS | Flow | " + " | ".join(LABELS[m] for m in cols) + " | Pull, full hybrid |",
+            "|" + "---|" * (4 + len(cols))]
     for c in mism:
-        nm, graph = c["case"].split(", ", 1)
-        vals = {"VEGAS": mc[nm, "VEGAS"]["rel_sd_per_sample"], "Flow": mc[nm, "flow"]["rel_sd_per_sample"],
-                "trop": c["momtrop_rel_sd"], "hyb": c["mom_sector_rel_sd"]}
+        nm = c["integrand"]
+        graph = c["case"].split(", ", 1)[1]
+        vals = {"VEGAS": mc[nm, "VEGAS"]["rel_sd_per_sample"], "flow": mc[nm, "flow"]["rel_sd_per_sample"]}
+        vals.update({m: c[m]["rel_sd_per_sample"] for m in cols})
         best = min(vals, key=vals.get)
         cell = {k: (f"**{fmt(v)}**" if k == best else fmt(v)) for k, v in vals.items()}
-        rows.append(f"| {nm} ({dim('mom', nm)}D), {graph} | {cell['VEGAS']} | {cell['Flow']} | {cell['trop']} | "
-                    f"{cell['hyb']} ({signed(c['mom_sector_pull'])}) |")
+        rows.append(f"| {nm} ({dim('mom', nm)}D), {graph} | " + " | ".join(cell[k] for k in vals)
+                    + f" | {signed(c['full-hyb']['pull'])} |")
     blocks["mismatch-table"] = "\n".join(rows)
     return blocks
 

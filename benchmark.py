@@ -23,6 +23,7 @@ from flow import flow_weights, train_flow
 from tropical import TropicalSampler
 from sector_flow import MomentumSectorTable, sector_hybrid_weights, train_sector_hybrid
 from momtrop import MomentumTropical, bubble_sampling_graph
+from momentum_flow import full_hybrid_weights, train_full_hybrid
 
 
 def summarize(method, w, ref, n_train, seconds):
@@ -123,7 +124,13 @@ def main():
         w = sector_hybrid_weights(model, n, seed=args.seed + 1)
         results.append(dict(integrand=it.name, reference=it.reference,
                             **summarize("mom-sector", w, it.reference, epochs * 4096, time.time() - t0)))
-        for r in results[-5:]:
+        print("   training full hybrid:")
+        t0 = time.time()
+        model = train_full_hybrid(mt, epochs=epochs, seed=args.seed)
+        w = full_hybrid_weights(model, n, seed=args.seed + 1)
+        results.append(dict(integrand=it.name, reference=it.reference,
+                            **summarize("full-hyb", w, it.reference, epochs * 4096, time.time() - t0)))
+        for r in results[-6:]:
             print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
                   f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
 
@@ -159,6 +166,29 @@ def main():
         for r in param_results[-7:]:
             print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
                   f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
+
+    # momentum space with a sampling graph that does not match the integrand
+    by_name = {it.name: it for it in I.all_integrands()}
+    mismatched = []
+    for graph_name, int_name in [("kite_massless", "kite_m1"), ("triangle_massless", "triangle_m1")]:
+        it = by_name[int_name]
+        label = f"{int_name}, {graph_name.split('_')[0]} graph without masses"
+        print(f"\n== {label}")
+        mt = MomentumTropical(by_name[graph_name].meta["graph"](), it.momentum_integrand)
+        row = dict(case=label, integrand=int_name)
+        w = mt.weights(n, seed=args.seed)
+        row["momtrop"] = summarize("momtrop", w, it.reference, 0, 0)
+        model = train_sector_hybrid(table=MomentumSectorTable(mt), epochs=epochs, seed=args.seed, log_every=0)
+        row["mom-sector"] = summarize("mom-sector", sector_hybrid_weights(model, n, seed=args.seed + 1), it.reference, 0, 0)
+        model = train_full_hybrid(mt, epochs=epochs, seed=args.seed, log_every=0)
+        row["full-hyb"] = summarize("full-hyb", full_hybrid_weights(model, n, seed=args.seed + 1), it.reference, 0, 0)
+        for m in ["momtrop", "mom-sector", "full-hyb"]:
+            r = row[m]
+            print(f"   {m:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  rel sd/sample {r['rel_sd_per_sample']:8.3f}")
+        mismatched.append(row)
+    if not args.quick:
+        with open("results_mismatched.json", "w") as fh:
+            json.dump(mismatched, fh, indent=2)
 
     out = "results_quick.json" if args.quick else "results.json"
     with open(out, "w") as fh:

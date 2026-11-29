@@ -1,14 +1,76 @@
 [
   {
-    "case": "kite_m1, massless-kite sampling graph",
-    "momtrop_rel_sd": 2.2973285474052747,
-    "mom_sector_rel_sd": 1.8643126934154752,
-    "mom_sector_pull": 0.7454228972447596
+    "case": "kite_m1, kite graph without masses",
+    "integrand": "kite_m1",
+    "momtrop": {
+      "method": "momtrop",
+      "estimate": 0.6815742047268121,
+      "error": 0.002473159436665419,
+      "pull": 0.2883779817178475,
+      "rel_sd_per_sample": 2.297331419071343,
+      "unweighting_eff": 0.018196574178261978,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    },
+    "mom-sector": {
+      "method": "mom-sector",
+      "estimate": 0.6823570632267026,
+      "error": 0.002007001800340324,
+      "pull": 0.7454219654655557,
+      "rel_sd_per_sample": 1.8643150238107116,
+      "unweighting_eff": 0.03640861024982822,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    },
+    "full-hyb": {
+      "method": "full-hyb",
+      "estimate": 0.6806790288268714,
+      "error": 0.0004346386577318978,
+      "pull": -0.41867231524750387,
+      "rel_sd_per_sample": 0.4037382424874243,
+      "unweighting_eff": 0.10734089784642199,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    }
   },
   {
-    "case": "triangle_m1, massless-triangle sampling graph",
-    "momtrop_rel_sd": 1.02012882756778,
-    "mom_sector_rel_sd": 0.851913953673717,
-    "mom_sector_pull": 1.485966390504441
+    "case": "triangle_m1, triangle graph without masses",
+    "integrand": "triangle_m1",
+    "momtrop": {
+      "method": "momtrop",
+      "estimate": 0.3287260244604632,
+      "error": 0.0005313107939535558,
+      "pull": -1.2677674987729175,
+      "rel_sd_per_sample": 1.0201301027312055,
+      "unweighting_eff": 0.05792752836565449,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    },
+    "mom-sector": {
+      "method": "mom-sector",
+      "estimate": 0.3300589253611105,
+      "error": 0.0004436999199264579,
+      "pull": 1.4859645330452917,
+      "rel_sd_per_sample": 0.8519150185681559,
+      "unweighting_eff": 0.09497350577800642,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    },
+    "full-hyb": {
+      "method": "full-hyb",
+      "estimate": 0.3294967970938475,
+      "error": 0.00010450441943711667,
+      "pull": 0.9300475289588322,
+      "rel_sd_per_sample": 0.20065111672767916,
+      "unweighting_eff": 0.26540240849641356,
+      "train_evals": 0,
+      "eval_samples": 400000,
+      "seconds": 0
+    }
   }
 ]
