@@ -7,8 +7,10 @@ A framework for benchmarking Monte Carlo samplers on locally finite loop integra
 | `integrands.py` | Integrands as black-box functions on the unit cube, plus reference values |
 | `flow.py` | Normalizing-flow sampler (piecewise-linear couplings), trained to minimise Var(f/q) |
 | `tropical.py` | Tropical Monte Carlo in Feynman-parameter space (Borinsky, arXiv:2008.12310), any loop number |
-| `sector_flow.py` | Sector-aware hybrid: tropical sectors as explicit channels plus a sector-conditioned flow |
-| `benchmark.py` | Compares plain MC, VEGAS, the flow, tropical sampling and three tropical hybrids on equal sample budgets; includes a UV scaling check |
+| `sector_flow.py` | Sector-aware hybrid: tropical sectors as explicit channels plus a sector-conditioned flow (parametric and momentum space) |
+| `momtrop.py` | Tropical sampling in loop-momentum space for black-box integrands (Euclidean) |
+| `validate_momtrop.py` | Checks the momentum-space sampler, including integrands that differ from the sampling graph |
+| `benchmark.py` | Compares all samplers on equal sample budgets, in Feynman-parameter and momentum space; includes a UV scaling check |
 | `validate_two_loop.py` | Checks the tropical sampler and computes the massive-kite reference |
 | `make_tables.py` | Writes the README result tables from `results.json` |
 
@@ -19,7 +21,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 ```bash
-.venv/bin/python benchmark.py          # full run, writes results.json (~4 min on an M2)
+.venv/bin/python benchmark.py          # full run, writes results.json (~6 min on an M2)
 .venv/bin/python benchmark.py --quick  # smoke test
 .venv/bin/python validate_two_loop.py  # ~20 s
 ```
@@ -78,6 +80,31 @@ The weight is w = [f/p_trop](a) · P_trop(σ) / (P(σ) q_flow(ρ|σ)). Sector lo
 - Trained on the kites with two seeds and 4M evaluation samples each, all four estimates agree with the references (pulls −0.3, +1.2, −1.0, +0.8).
 - Weights are bounded: the largest weight is at most 3.2× the mean, and the top 100 weights carry 0.006% of the total.
 
+## Momentum-space tropical sampling (`momtrop.py`)
+
+This samples loop momenta directly and evaluates a momentum-space integrand g(k) as a black box, so it can handle numerators and local counterterms. The user supplies a *sampling graph*: propagators D_e(k) with powers ν_e that mimic g's structure. The steps:
+
+1. **Feynman parameters:** a ~ p_trop, from the tropical sampler.
+2. **Scale:** r ~ Gamma(shape ω, rate F(a)/U(a)), with ω = Σν_e − 2L.
+3. **Loop momenta:** k ~ exp(−Σ_e r a_e D_e(k)), a Gaussian.
+
+By the Schwinger identity, the weight
+
+w = N(k) · f(a)/p_trop(a),   N(k) = g(k) · Π_e D_e(k)^ν_e,
+
+is unbiased for ∫ d^(4L)k/π^(2L) g(k). The radial integral and the Gaussian normalisation cancel exactly, leaving the parametric tropical weight times the "numerator" N(k).
+
+This construction was derived here, in the spirit of momtrop (Borinsky et al.); it has not been compared with that paper. It needs D_e > 0, so it covers Euclidean integrands only. On-shell energies after LTD are not quadratic in k and need a different step 3.
+
+**Important:** when g is exactly the sampling graph's own integrand, N(k) = 1 and the weights equal the Feynman-parameter weights. The momentum samples then come for free, but nothing about the momentum step is tested. Only cases where g differs from the sampling graph test it.
+
+**Checks (`validate_momtrop.py`, 6 seeds × 2M samples pooled):**
+- Massive kite sampled with the massless kite graph: +0.4σ.
+- UV-subtracted bubble (signed, with a counterterm) sampled with bubble propagators to the power 1.25: −0.5σ.
+- Massive triangle sampled with the massless triangle graph: −0.7σ.
+
+**Momentum sector hybrid.** The sector hybrid with the same momentum step added. The flow learns over (sector, ratios); the k-step is fixed, so the flow can only learn N(k) averaged over k.
+
 ## Results
 
 Run: 400k evaluation samples per method, seed 0. The tables below are generated from `results.json` by `make_tables.py`. The flow was trained on 1.2M calls to the integrand; VEGAS adapted on 15 × 40k calls; tropical sampling needs no training.
@@ -89,48 +116,63 @@ All tables give the relative standard deviation per sample, sd(w)/|I|; lower is 
 <!-- BEGIN:param-table -->
 | Integrand (dims) | Plain MC | VEGAS | Flow | Tropical | trop+VEGAS | trop+flow | Sector hybrid |
 |---|---|---|---|---|---|---|---|
-| triangle_m1 (2D) | 0.591 | 0.075 | **0.0341** | 0.932 | 0.174 | 0.323 | 0.0539 |
-| triangle_m0.1_peaked (2D) | 1.08 | 0.255 | **0.0671** | 2.14 | 0.281 | 0.716 | 0.146 |
-| triangle_massless (2D) | 1.48 | 0.329 | 0.119 | 0.632 | 0.165 | 0.178 | **0.0317** |
-| kite_massless (4D) | 10.9 | 0.967 | 0.493 | 0.684 | 0.361 | 0.346 | **0.0599** |
-| kite_m1 (4D) | 8.82 | 0.77 | 0.186 | 1.08 | 0.349 | 0.588 | **0.0888** |
+| triangle_m1 (2D) | 0.591 | 0.0751 | **0.0341** | 0.932 | 0.172 | 0.323 | 0.0539 |
+| triangle_m0.1_peaked (2D) | 1.08 | 0.256 | **0.0671** | 2.14 | 0.269 | 0.716 | 0.146 |
+| triangle_massless (2D) | 1.48 | 0.33 | 0.119 | 0.632 | 0.165 | 0.178 | **0.0317** |
+| kite_massless (4D) | 10.9 | 0.97 | 0.493 | 0.684 | 0.361 | 0.346 | **0.0599** |
+| kite_m1 (4D) | 8.82 | 0.761 | 0.186 | 1.08 | 0.348 | 0.588 | **0.0888** |
 <!-- END:param-table -->
 
 <!-- BEGIN:param-unweighting -->
 Unweighting efficiency on the kites (massless / massive): flow 0.65% / 3.4%, tropical 18% / 5.6%, sector hybrid 60% / 37%.
 <!-- END:param-unweighting -->
 
-**Momentum space.** Tropical sampling does not apply here; momentum-space tropical sampling is not implemented yet.
+**Momentum space.** Momentum tropical and the momentum sector hybrid use each integral's own propagators as the sampling graph (bubble: its propagators to the power 1.25). So for the triangles and kites N(k) = 1, and their numbers equal the parametric tropical and sector-hybrid numbers above. Only the bubble row tests the momentum step.
 
 <!-- BEGIN:mom-table -->
-| Integrand (dims) | Plain MC | VEGAS | Flow | Pull, VEGAS | Pull, Flow |
-|---|---|---|---|---|---|
-| bubble_uv_sub (4D) | 17.1 | 8.28 | **4.59** | +0.1 | +1.4 |
-| triangle_m1 (4D) | 1.67 | 1.12 | **0.431** | −1.7 | +0.2 |
-| triangle_m0.1_peaked (4D) | 3.15 | 1.24 | **0.632** | −1.2 | −0.2 |
-| triangle_massless (4D) | 3.16 | 1.32 | **0.684** | −1.2 | −0.5 |
-| kite_massless (8D) | 26.5 | 6.54 | **4.64** | −2.1 | −1.2 |
-| kite_m1 (8D) | 4.56 | 2.84 | **2.36** | −6.5 | −0.2 |
+| Integrand (dims) | Plain MC | VEGAS | Flow | Momentum tropical | Momentum sector hybrid | Pull, VEGAS | Pull, Flow |
+|---|---|---|---|---|---|---|---|
+| bubble_uv_sub (4D) | 17.1 | 8.9 | 4.59 | 5.47 | **4.42** | −0.1 | +1.4 |
+| triangle_m1 (4D) | 1.67 | 1.12 | 0.431 | 0.933 | **0.0539** | −2.0 | +0.2 |
+| triangle_m0.1_peaked (4D) | 3.15 | 1.18 | 0.632 | 2.2 | **0.146** | −1.5 | −0.2 |
+| triangle_massless (4D) | 3.16 | 1.27 | 0.684 | 0.634 | **0.0317** | −1.0 | −0.5 |
+| kite_massless (8D) | 26.5 | 5.51 | 4.64 | 0.683 | **0.0599** | −3.6 | −1.2 |
+| kite_m1 (8D) | 4.56 | 3.84 | 2.36 | 1.08 | **0.0888** | −3.0 | −0.2 |
 <!-- END:mom-table -->
+
+**Mismatched sampling graphs** (from `results_mismatched.json`; 400k samples; VEGAS and plain flow from `results.json`):
+
+<!-- BEGIN:mismatch-table -->
+| Integrand, sampling graph | VEGAS | Flow | Momentum tropical | Momentum sector hybrid (pull) |
+|---|---|---|---|---|
+| kite_m1 (8D), massless-kite sampling graph | 3.84 | 2.36 | 2.3 | **1.86** (+0.7) |
+| triangle_m1 (4D), massless-triangle sampling graph | 1.12 | **0.431** | 1.02 | 0.852 (+1.5) |
+<!-- END:mismatch-table -->
 
 ## What the runs show
 
 1. **The sector-aware hybrid is the best sampler on both two-loop integrals.**
-   - Massless kite: 67× fewer samples than the plain flow and 260× fewer than VEGAS for the same precision.
+   - Massless kite: 67× fewer samples than the plain flow and roughly 250× fewer than VEGAS for the same precision.
    - Massive kite: 4.4× fewer samples than the plain flow.
    - Its unweighting efficiency is 60% and 37%, against 0.65% and 3.4% for the plain flow.
    - Training costs the same as the plain flow (about 13 s).
 2. **Keeping the sector discrete was the fix.** The plain hybrid (trop+flow), whose map jumps at sector boundaries, reached only 0.35 and 0.59 on the kites. This supports the diagnosis that the jumps, not too little training, held it back.
 3. **The plain flow still wins on the massive one-loop triangles** (2D): 0.034 vs 0.054, and 0.067 vs 0.146. There the tropical base adds little, and splitting the space into sectors costs some flexibility. The hybrid's advantage grows with loop number and with power-law (UV/IR-type) structure: the case relevant for the proposal.
 4. **Tropical sampling alone cannot see mass scales;** every hybrid recovers that (massive kite: 1.08 → 0.089 with the sector hybrid).
-5. **In momentum space the two-loop integrals are hard for every method tried so far.**
-   - All methods come out low on the massless kite, a sign of heavy-tailed weights.
+5. **In momentum space, plain MC, VEGAS and the plain flow struggle on the two-loop integrals.**
+   - All three come out low on the massless kite, a sign of heavy-tailed weights.
 <!-- BEGIN:mom-vegas -->
-   - VEGAS's error bars are unreliable in 8D: in this run its kite estimates are 6.5σ (massive) and 2.1σ (massless) low. The size changes from run to run (between 2σ and 7σ in the runs so far), since its adaptation is not seeded.
-   - In momentum space the flow's gain over VEGAS shrinks with dimension: 3.3–6.7× in samples at one loop, 1.5–2.0× at two loops.
+   - VEGAS's error bars are unreliable in 8D: in this run its kite estimates are 3.0σ (massive) and 3.6σ (massless) low. The size changes from run to run (between 2σ and 7σ in the runs so far), since its adaptation is not seeded.
+   - In momentum space the flow's gain over VEGAS shrinks with dimension: 3.4–6.7× in samples at one loop, 1.4–2.7× at two loops.
 <!-- END:mom-vegas -->
-
-   The real LTD integrands of the proposal only exist in momentum space, so a momentum-space tropical base with the same sector-conditioned correction is the natural next step.
+6. **Momentum-space tropical sampling fixes this when the sampling graph matches the integrand.**
+   - With N(k) = 1 it inherits the parametric results: on the massless kite the momentum sector hybrid needs about 6000× fewer samples than the plain momentum-space flow.
+   - That is the best case: the sampler knows the integrand's propagators exactly.
+7. **When it doesn't match, most of the gain disappears,** and that is the realistic case: real integrands with numerators and counterterms always have N(k) ≠ 1.
+   - On the UV-subtracted bubble the momentum sector hybrid is only slightly better than the plain flow (4.42 vs 4.59), but its unweighting efficiency is 18× higher (16% vs 0.86%).
+   - With mismatched masses it is 1.6× better than the flow on the massive kite and 3.9× worse on the massive triangle.
+   - The reason: the flow only learns over (sector, ratios), while the loop-momentum step is fixed, so the k-dependence of N(k) cannot be learned.
+   - The next step is a learnable momentum stage (a flow on the Gaussian variables, conditioned on the Schwinger parameters), or sampling-graph masses fitted to the integrand.
 
 **Caveats.**
 - VEGAS samples i.i.d. from its frozen adapted grid, without stratification, so it is compared with the flow on the same footing. Production VEGAS would do better; it is used that way for the massive-kite reference.
@@ -140,8 +182,8 @@ Unweighting efficiency on the kites (massless / massive): flow 0.65% / 3.4%, tro
 
 ## Next steps
 
-1. **Momentum-space tropical sampling** (momtrop-style) as the base distribution for LTD integrands, with the sector-conditioned flow on top.
-2. **Scaling with loop number:** three-loop propagator graphs with known values (for example massless ones expressible through zeta values). n! sectors grows fast, so the categorical may need to be replaced by sequential (autoregressive) sector choices, following the tropical recursion.
-3. **Literature check before claiming novelty.** Search for prior work combining tropical sampling with normalizing flows or VEGAS; none was checked here.
-4. **Minkowski / LTD integrands** after the energy integration, then a real-virtual piece.
+1. **Learnable momentum stage:** a flow on the Gaussian loop-momentum variables, conditioned on the Schwinger parameters, so that the hybrid can learn the k-dependence of N(k). This is what decides whether the method helps for real integrands with numerators and counterterms.
+2. **Minkowski / LTD integrands:** step 3 of the momentum sampler needs a different construction once the propagators are on-shell energies.
+3. **Scaling with loop number:** three-loop propagator graphs with known values. n! sectors grows fast, so the categorical may need to become sequential (autoregressive) sector choices, following the tropical recursion.
+4. **Literature check before claiming novelty.** Search for prior work combining tropical sampling (parametric or momentum space) with normalizing flows or VEGAS; none was checked here.
 5. **Stretch goal:** a learned contour deformation for kinematics above threshold.

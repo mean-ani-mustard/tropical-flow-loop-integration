@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 results_quick.json
 .DS_Store
+bench_full.log

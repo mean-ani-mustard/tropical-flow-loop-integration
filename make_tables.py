@@ -73,6 +73,21 @@ def build(res):
         f"(between 2σ and 7σ in the runs so far), since its adaptation is not seeded.\n"
         f"   - In momentum space the flow's gain over VEGAS shrinks with dimension: "
         f"{min(one):.1f}–{max(one):.1f}× in samples at one loop, {min(two):.1f}–{max(two):.1f}× at two loops.")
+    try:
+        mism = json.load(open("results_mismatched.json"))
+    except FileNotFoundError:
+        mism = []
+    rows = ["| Integrand, sampling graph | VEGAS | Flow | Momentum tropical | Momentum sector hybrid (pull) |",
+            "|---|---|---|---|---|"]
+    for c in mism:
+        nm, graph = c["case"].split(", ", 1)
+        vals = {"VEGAS": mc[nm, "VEGAS"]["rel_sd_per_sample"], "Flow": mc[nm, "flow"]["rel_sd_per_sample"],
+                "trop": c["momtrop_rel_sd"], "hyb": c["mom_sector_rel_sd"]}
+        best = min(vals, key=vals.get)
+        cell = {k: (f"**{fmt(v)}**" if k == best else fmt(v)) for k, v in vals.items()}
+        rows.append(f"| {nm} ({dim('mom', nm)}D), {graph} | {cell['VEGAS']} | {cell['Flow']} | {cell['trop']} | "
+                    f"{cell['hyb']} ({signed(c['mom_sector_pull'])}) |")
+    blocks["mismatch-table"] = "\n".join(rows)
     return blocks
 
 

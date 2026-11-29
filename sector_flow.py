@@ -70,6 +70,24 @@ class SectorTable:
         return g.f(a) * self.ts.I_trop / g.f_trop(a) * self.P_trop[sect]
 
 
+class MomentumSectorTable(SectorTable):
+    """Same sectors, but the weight also draws loop momenta k given a (momtrop.py)
+    and multiplies by the numerator N(k) = g(k) prod D_e^nu_e. The k-step has no
+    trainable parameters, so the variance gradient is unchanged; the flow learns
+    the corrections averaged over k."""
+
+    def __init__(self, momentum_tropical, seed=12345):
+        super().__init__(momentum_tropical.ts)
+        self.mt = momentum_tropical
+        self.rng = np.random.default_rng(seed)
+
+    def integrand(self, sect, rho):
+        a = self.alpha(sect, rho)
+        g = self.ts.g
+        return (g.f(a) * self.ts.I_trop / g.f_trop(a) * self.P_trop[sect]
+                * self.mt.numerator(a, self.rng))
+
+
 class SectorHybrid(nn.Module):
     def __init__(self, table: SectorTable, **flow_kw):
         super().__init__()
@@ -95,10 +113,11 @@ class SectorHybrid(nn.Module):
         return sect, rho, torch.from_numpy(fx) / torch.exp(logq)
 
 
-def train_sector_hybrid(ts, epochs=300, batch=4096, lr=3e-3, seed=0, log_every=50, **flow_kw):
+def train_sector_hybrid(ts=None, epochs=300, batch=4096, lr=3e-3, seed=0, log_every=50, table=None, **flow_kw):
+    """Pass a TropicalSampler (parametric space) or a ready table, e.g. MomentumSectorTable."""
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
-    model = SectorHybrid(SectorTable(ts), **flow_kw)
+    model = SectorHybrid(table if table is not None else SectorTable(ts), **flow_kw)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs)
     t0 = time.time()

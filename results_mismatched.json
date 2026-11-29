@@ -1,0 +1,14 @@
+[
+  {
+    "case": "kite_m1, massless-kite sampling graph",
+    "momtrop_rel_sd": 2.2973285474052747,
+    "mom_sector_rel_sd": 1.8643126934154752,
+    "mom_sector_pull": 0.7454228972447596
+  },
+  {
+    "case": "triangle_m1, massless-triangle sampling graph",
+    "momtrop_rel_sd": 1.02012882756778,
+    "mom_sector_rel_sd": 0.851913953673717,
+    "mom_sector_pull": 1.485966390504441
+  }
+]

@@ -21,7 +21,8 @@ import vegas
 import integrands as I
 from flow import flow_weights, train_flow
 from tropical import TropicalSampler
-from sector_flow import sector_hybrid_weights, train_sector_hybrid
+from sector_flow import MomentumSectorTable, sector_hybrid_weights, train_sector_hybrid
+from momtrop import MomentumTropical, bubble_sampling_graph
 
 
 def summarize(method, w, ref, n_train, seconds):
@@ -108,7 +109,21 @@ def main():
         print("   training flow:")
         w, nt, s, _ = run_flow(it, it.dim, n, args.seed, epochs=epochs)
         results.append(dict(integrand=it.name, reference=it.reference, **summarize("flow", w, it.reference, nt, s)))
-        for r in results[-3:]:
+        # momentum-space tropical sampling and its sector hybrid, given a sampling graph:
+        # the integrand's own graph for scalar integrals, bubble propagators^1.25 for the bubble
+        graph = it.meta["graph"]() if "graph" in it.meta else bubble_sampling_graph()
+        mt = MomentumTropical(graph, it.momentum_integrand)
+        t0 = time.time()
+        w = mt.weights(n, seed=args.seed)
+        results.append(dict(integrand=it.name, reference=it.reference,
+                            **summarize("momtrop", w, it.reference, 0, time.time() - t0)))
+        print("   training momentum sector hybrid:")
+        t0 = time.time()
+        model = train_sector_hybrid(table=MomentumSectorTable(mt), epochs=epochs, seed=args.seed)
+        w = sector_hybrid_weights(model, n, seed=args.seed + 1)
+        results.append(dict(integrand=it.name, reference=it.reference,
+                            **summarize("mom-sector", w, it.reference, epochs * 4096, time.time() - t0)))
+        for r in results[-5:]:
             print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
                   f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
 
