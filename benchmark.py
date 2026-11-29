@@ -21,6 +21,7 @@ import vegas
 import integrands as I
 from flow import flow_weights, train_flow
 from tropical import TropicalSampler
+from sector_flow import sector_hybrid_weights, train_sector_hybrid
 
 
 def summarize(method, w, ref, n_train, seconds):
@@ -134,7 +135,13 @@ def main():
         print("   training tropical+flow:")
         w, nt, s, _ = run_flow(h, d, n, args.seed, epochs=epochs)
         param_results.append(dict(integrand=name, reference=ref, **summarize("trop+flow", w, ref, nt, s)))
-        for r in param_results[-6:]:
+        print("   training sector hybrid:")
+        t0 = time.time()
+        model = train_sector_hybrid(ts, epochs=epochs, seed=args.seed)
+        w = sector_hybrid_weights(model, n, seed=args.seed + 1)
+        param_results.append(dict(integrand=name, reference=ref,
+                                  **summarize("sector-hyb", w, ref, epochs * 4096, time.time() - t0)))
+        for r in param_results[-7:]:
             print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
                   f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
 
