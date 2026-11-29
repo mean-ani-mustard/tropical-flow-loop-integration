@@ -74,6 +74,8 @@ class PWLinearCoupling(nn.Module):
 def default_masks(d):
     """Alternating halves and alternating parity, so every pair of dims gets coupled."""
     idx = np.arange(d)
+    if d == 1:  # nothing to couple: each layer transforms the single dim (conditioned only on context)
+        return [np.array([False])] * 4
     base = [idx < d // 2, idx >= d // 2, idx % 2 == 0, idx % 2 == 1]
     return base + base  # 8 layers
 

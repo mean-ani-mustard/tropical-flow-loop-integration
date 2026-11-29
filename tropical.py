@@ -2,10 +2,11 @@
 
 Implements the algorithm of M. Borinsky, "Tropical Monte Carlo quadrature for
 Feynman integrals" (arXiv:2008.12310) for scalar integrals with Euclidean
-kinematics, unit propagator powers and D = 4:
+kinematics, propagator powers nu_e > 0 and D = 4:
 
-    int prod_i d^4k_i/pi^2  prod_e 1/(p_e^2 + m_e^2)
-        = Gamma(w) int_{P^{n-1}} Omega  U^(w-D/2) F^(-w),     w = n - L D/2,
+    int prod_i d^4k_i/pi^2  prod_e 1/(p_e^2 + m_e^2)^nu_e
+        = Gamma(w)/prod Gamma(nu_e) int_{P^{n-1}} Omega prod a_e^(nu_e-1) U^(w-D/2) F^(-w),
+    w = sum nu_e - L D/2,
 
 where the propagator momenta are p_e = sum_i M[e,i] k_i + c_e. The Symanzik
 polynomials come from the quadratic form sum_e a_e (p_e^2 + m_e^2) =
@@ -19,13 +20,11 @@ single monomial in each ordering sector of the a_e and can be sampled exactly.
 
 Limits, stated plainly:
 - coefficients are ignored, so mass hierarchies are invisible to the sampler;
-- this is the parametric version; for LTD / momentum-space integrands with
-  numerators the relevant baseline is momentum-space tropical sampling (momtrop),
-  not implemented here.
+- the momentum-space version built on this sampler is in momtrop.py.
 """
 
 from itertools import combinations
-from math import gamma
+from math import gamma, prod
 
 import numpy as np
 import sympy as sp
@@ -37,17 +36,20 @@ class ParametricIntegral:
     """Scalar L-loop integral, Euclidean, given by its momentum routing.
 
     M: (n, L) integer routing matrix; c: (n, 4) external part of each
-    propagator momentum; m: masses (scalar or length n).
+    propagator momentum; m: masses (scalar or length n); nu: propagator powers.
     """
 
-    def __init__(self, M, c, m=0.0):
+    def __init__(self, M, c, m=0.0, nu=1.0):
         M = np.atleast_2d(np.asarray(M, int))
         c = np.asarray(c, float)
         self.n, self.L = M.shape
-        self.w = self.n - self.L * D // 2
+        self.nu = np.asarray(nu, float) * np.ones(self.n)
+        self.w = float(self.nu.sum()) - self.L * D // 2
         if self.w <= 0:
             raise ValueError(f"not finite in D=4: superficial degree w = {self.w}")
         m2 = np.asarray(m, float) ** 2 * np.ones(self.n)
+        self.M, self.c, self.m2 = M, c, m2
+        self.prefactor = gamma(self.w) / prod(gamma(v) for v in self.nu)
         a = sp.symbols(f"a0:{self.n}", positive=True)
         A = sp.zeros(self.L, self.L)
         Bmu = [sp.zeros(self.L, 1) for _ in range(D)]
@@ -83,13 +85,34 @@ class ParametricIntegral:
         return np.exp(np.max(la @ poly[0].T, axis=1))
 
     def f(self, a):
-        """Projective integrand Gamma(w) U^(w-2) F^(-w), homogeneous of degree -n."""
+        """Projective integrand, homogeneous of degree -n:
+        Gamma(w)/prod Gamma(nu) prod a^(nu-1) U^(w-2) F^(-w)."""
         la = np.log(a)
-        return gamma(self.w) * self._eval(self.U_poly, la) ** (self.w - 2) * self._eval(self.F_poly, la) ** (-self.w)
+        return (self.prefactor * np.exp(la @ (self.nu - 1))
+                * self._eval(self.U_poly, la) ** (self.w - 2) * self._eval(self.F_poly, la) ** (-self.w))
 
     def f_trop(self, a):
         la = np.log(a)
-        return self._eval_trop(self.U_poly, la) ** (self.w - 2) * self._eval_trop(self.F_poly, la) ** (-self.w)
+        return (np.exp(la @ (self.nu - 1))
+                * self._eval_trop(self.U_poly, la) ** (self.w - 2) * self._eval_trop(self.F_poly, la) ** (-self.w))
+
+    def U_F(self, a):
+        la = np.log(a)
+        return self._eval(self.U_poly, la), self._eval(self.F_poly, la)
+
+    def propagators(self, k):
+        """D_e = p_e^2 + m_e^2 for loop momenta k of shape (N, L, 4)."""
+        p = np.einsum("ei,niu->neu", self.M, k) + self.c[None]
+        return np.sum(p * p, axis=-1) + self.m2
+
+    def sample_momenta(self, lam, rng):
+        """Draw k ~ exp(-sum_e lam_e D_e(k)), a Gaussian; returns (N, L, 4)."""
+        A = np.einsum("ei,ne,ej->nij", self.M, lam, self.M)
+        B = np.einsum("ei,ne,eu->niu", self.M, lam, self.c)
+        k0 = -np.linalg.solve(A, B)
+        chol = np.linalg.cholesky(np.linalg.inv(2 * A))
+        z = rng.standard_normal(k0.shape)
+        return k0 + chol @ z
 
     @staticmethod
     def to_simplex(x):
@@ -134,7 +157,7 @@ class TropicalSampler:
         self.omega = {}
         for B in range(1, full):
             rest = full & ~B
-            self.omega[B] = (bin(B).count("1")
+            self.omega[B] = (graph.nu[members(B)].sum()
                              + a_exp * (zU_full - z(graph.U_poly, rest))
                              + b_exp * (zF_full - z(graph.F_poly, rest)))
             if self.omega[B] <= 0:
