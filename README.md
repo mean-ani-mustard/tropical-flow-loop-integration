@@ -10,6 +10,7 @@ A framework for benchmarking Monte Carlo samplers on locally finite loop integra
 | `sector_flow.py` | Sector-aware hybrid: tropical sectors as explicit channels plus a sector-conditioned flow |
 | `benchmark.py` | Compares plain MC, VEGAS, the flow, tropical sampling and three tropical hybrids on equal sample budgets; includes a UV scaling check |
 | `validate_two_loop.py` | Checks the tropical sampler and computes the massive-kite reference |
+| `make_tables.py` | Writes the README result tables from `results.json` |
 
 Setup (tested with Python 3.14):
 
@@ -79,32 +80,38 @@ The weight is w = [f/p_trop](a) · P_trop(σ) / (P(σ) q_flow(ρ|σ)). Sector lo
 
 ## Results
 
-Run: 400k evaluation samples per method, seed 0. The flow was trained on 1.2M calls to the integrand; VEGAS adapted on 15 × 40k calls; tropical sampling needs no training.
+Run: 400k evaluation samples per method, seed 0. The tables below are generated from `results.json` by `make_tables.py`. The flow was trained on 1.2M calls to the integrand; VEGAS adapted on 15 × 40k calls; tropical sampling needs no training.
 
 All tables give the relative standard deviation per sample, sd(w)/|I|; lower is better.
 
 **Feynman-parameter space.** All seven samplers integrate the same function.
 
+<!-- BEGIN:param-table -->
 | Integrand (dims) | Plain MC | VEGAS | Flow | Tropical | trop+VEGAS | trop+flow | Sector hybrid |
 |---|---|---|---|---|---|---|---|
-| triangle_m1 (2D) | 0.59 | 0.075 | **0.034** | 0.93 | 0.17 | 0.32 | 0.054 |
-| triangle_m0.1_peaked (2D) | 1.08 | 0.26 | **0.067** | 2.14 | 0.28 | 0.72 | 0.146 |
-| triangle_massless (2D) | 1.48 | 0.33 | 0.12 | 0.63 | 0.17 | 0.18 | **0.032** |
-| kite_massless (4D) | 10.9 | 0.97 | 0.49 | 0.68 | 0.36 | 0.35 | **0.060** |
-| kite_m1 (4D) | 8.8 | 0.77 | 0.19 | 1.08 | 0.35 | 0.59 | **0.089** |
+| triangle_m1 (2D) | 0.591 | 0.075 | **0.0341** | 0.932 | 0.174 | 0.323 | 0.0539 |
+| triangle_m0.1_peaked (2D) | 1.08 | 0.255 | **0.0671** | 2.14 | 0.281 | 0.716 | 0.146 |
+| triangle_massless (2D) | 1.48 | 0.329 | 0.119 | 0.632 | 0.165 | 0.178 | **0.0317** |
+| kite_massless (4D) | 10.9 | 0.967 | 0.493 | 0.684 | 0.361 | 0.346 | **0.0599** |
+| kite_m1 (4D) | 8.82 | 0.77 | 0.186 | 1.08 | 0.349 | 0.588 | **0.0888** |
+<!-- END:param-table -->
 
-Unweighting efficiency on the kites (massless / massive): flow 0.65% / 3.4%, tropical 18% / 5.6%, sector hybrid **60% / 37%**.
+<!-- BEGIN:param-unweighting -->
+Unweighting efficiency on the kites (massless / massive): flow 0.65% / 3.4%, tropical 18% / 5.6%, sector hybrid 60% / 37%.
+<!-- END:param-unweighting -->
 
 **Momentum space.** Tropical sampling does not apply here; momentum-space tropical sampling is not implemented yet.
 
-| Integrand (dims) | Plain MC | VEGAS | Flow | Pull of the flow estimate |
-|---|---|---|---|---|
-| bubble_uv_sub (4D) | 17.1 | 9.6 | **4.6** | +1.4 |
-| triangle_m1 (4D) | 1.67 | 1.12 | **0.43** | +0.2 |
-| triangle_m0.1_peaked (4D) | 3.15 | 1.23 | **0.63** | −0.2 |
-| triangle_massless (4D) | 3.16 | 1.28 | **0.68** | −0.5 |
-| kite_massless (8D) | 26.5 | 5.2 | **4.6** | −1.2 |
-| kite_m1 (8D) | 4.6 | 3.5 | **2.4** | −0.2 |
+<!-- BEGIN:mom-table -->
+| Integrand (dims) | Plain MC | VEGAS | Flow | Pull, VEGAS | Pull, Flow |
+|---|---|---|---|---|---|
+| bubble_uv_sub (4D) | 17.1 | 8.28 | **4.59** | +0.1 | +1.4 |
+| triangle_m1 (4D) | 1.67 | 1.12 | **0.431** | −1.7 | +0.2 |
+| triangle_m0.1_peaked (4D) | 3.15 | 1.24 | **0.632** | −1.2 | −0.2 |
+| triangle_massless (4D) | 3.16 | 1.32 | **0.684** | −1.2 | −0.5 |
+| kite_massless (8D) | 26.5 | 6.54 | **4.64** | −2.1 | −1.2 |
+| kite_m1 (8D) | 4.56 | 2.84 | **2.36** | −6.5 | −0.2 |
+<!-- END:mom-table -->
 
 ## What the runs show
 
@@ -117,9 +124,11 @@ Unweighting efficiency on the kites (massless / massive): flow 0.65% / 3.4%, tro
 3. **The plain flow still wins on the massive one-loop triangles** (2D): 0.034 vs 0.054, and 0.067 vs 0.146. There the tropical base adds little, and splitting the space into sectors costs some flexibility. The hybrid's advantage grows with loop number and with power-law (UV/IR-type) structure: the case relevant for the proposal.
 4. **Tropical sampling alone cannot see mass scales;** every hybrid recovers that (massive kite: 1.08 → 0.089 with the sector hybrid).
 5. **In momentum space the two-loop integrals are hard for every method tried so far.**
-   - VEGAS's error bars are unreliable in 8D: its massive-kite estimate is 4.3σ low, and its massless-kite estimate 3.7σ low.
    - All methods come out low on the massless kite, a sign of heavy-tailed weights.
-   - In momentum space the flow's gain over VEGAS shrinks with dimension: 3.5–7× in samples at one loop, 1.3–2.2× at two loops.
+<!-- BEGIN:mom-vegas -->
+   - VEGAS's error bars are unreliable in 8D: in this run its kite estimates are 6.5σ (massive) and 2.1σ (massless) low. The size changes from run to run (between 2σ and 7σ in the runs so far), since its adaptation is not seeded.
+   - In momentum space the flow's gain over VEGAS shrinks with dimension: 3.3–6.7× in samples at one loop, 1.5–2.0× at two loops.
+<!-- END:mom-vegas -->
 
    The real LTD integrands of the proposal only exist in momentum space, so a momentum-space tropical base with the same sector-conditioned correction is the natural next step.
 
