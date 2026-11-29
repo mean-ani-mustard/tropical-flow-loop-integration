@@ -105,13 +105,15 @@ class ParametricIntegral:
         p = np.einsum("ei,niu->neu", self.M, k) + self.c[None]
         return np.sum(p * p, axis=-1) + self.m2
 
-    def sample_momenta(self, lam, rng):
-        """Draw k ~ exp(-sum_e lam_e D_e(k)), a Gaussian; returns (N, L, 4)."""
+    def sample_momenta(self, lam, rng=None, z=None):
+        """Draw k ~ exp(-sum_e lam_e D_e(k)), a Gaussian; returns (N, L, 4).
+        Pass z (N, L, 4) to use given standard-normal variables instead of rng."""
         A = np.einsum("ei,ne,ej->nij", self.M, lam, self.M)
         B = np.einsum("ei,ne,eu->niu", self.M, lam, self.c)
         k0 = -np.linalg.solve(A, B)
         chol = np.linalg.cholesky(np.linalg.inv(2 * A))
-        z = rng.standard_normal(k0.shape)
+        if z is None:
+            z = rng.standard_normal(k0.shape)
         return k0 + chol @ z
 
     @staticmethod
