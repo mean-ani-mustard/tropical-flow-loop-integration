@@ -24,11 +24,11 @@ EPS = 1e-12
 
 
 class PWLinearCoupling(nn.Module):
-    def __init__(self, mask, n_bins=32, hidden=64, n_hidden=2):
+    def __init__(self, mask, n_bins=32, hidden=64, n_hidden=2, n_context=0):
         super().__init__()
         self.register_buffer("mask", torch.as_tensor(mask, dtype=torch.bool))
         self.K = n_bins
-        n_in = int(self.mask.sum())
+        n_in = int(self.mask.sum()) + n_context
         self.n_t = int((~self.mask).sum())
         layers, w = [], n_in
         for _ in range(n_hidden):
@@ -39,17 +39,19 @@ class PWLinearCoupling(nn.Module):
         nn.init.zeros_(last.bias)
         self.net = nn.Sequential(*layers, last)
 
-    def _bins(self, cond):
+    def _bins(self, cond, ctx=None):
+        if ctx is not None:
+            cond = torch.cat([cond, ctx], dim=1)
         logits = self.net(cond).view(-1, self.n_t, self.K)
         Q = torch.softmax(logits, dim=-1) * self.K  # bin heights; sum(Q)/K = 1
         cdf = torch.cumsum(Q / self.K, dim=-1)
         left = torch.cat([torch.zeros_like(cdf[..., :1]), cdf[..., :-1]], dim=-1)
         return Q, cdf, left
 
-    def density_pass(self, x):
+    def density_pass(self, x, ctx=None):
         """x -> z; returns z and log of this layer's density factor at x."""
         cond, xt = x[:, self.mask], x[:, ~self.mask]
-        Q, _, left = self._bins(cond)
+        Q, _, left = self._bins(cond, ctx)
         b = torch.clamp((xt * self.K).long(), 0, self.K - 1).unsqueeze(-1)
         Qb, lb = Q.gather(-1, b).squeeze(-1), left.gather(-1, b).squeeze(-1)
         zt = lb + Qb * (xt - b.squeeze(-1) / self.K)
@@ -57,10 +59,10 @@ class PWLinearCoupling(nn.Module):
         z[:, ~self.mask] = torch.clamp(zt, 0.0, 1.0 - EPS)
         return z, torch.log(Qb).sum(-1)
 
-    def sample_pass(self, z):
+    def sample_pass(self, z, ctx=None):
         """z -> x (inverse of density_pass); returns x and the same log density factor."""
         cond, zt = z[:, self.mask], z[:, ~self.mask]
-        Q, cdf, left = self._bins(cond)
+        Q, cdf, left = self._bins(cond, ctx)
         b = torch.clamp(torch.searchsorted(cdf, zt.unsqueeze(-1).contiguous()), 0, self.K - 1)
         Qb, lb = Q.gather(-1, b).squeeze(-1), left.gather(-1, b).squeeze(-1)
         xt = b.squeeze(-1) / self.K + (zt - lb) / Qb
@@ -77,25 +79,26 @@ def default_masks(d):
 
 
 class Flow(nn.Module):
-    def __init__(self, d, n_bins=32, hidden=64, n_hidden=2, masks=None):
+    def __init__(self, d, n_bins=32, hidden=64, n_hidden=2, masks=None, n_context=0):
         super().__init__()
         self.d = d
         masks = masks if masks is not None else default_masks(d)
-        self.layers = nn.ModuleList(PWLinearCoupling(m, n_bins, hidden, n_hidden) for m in masks)
+        self.layers = nn.ModuleList(PWLinearCoupling(m, n_bins, hidden, n_hidden, n_context) for m in masks)
 
-    def log_q(self, x):
+    def log_q(self, x, ctx=None):
         logq = torch.zeros(x.shape[0])
         for layer in self.layers:
-            x, ld = layer.density_pass(x)
+            x, ld = layer.density_pass(x, ctx)
             logq = logq + ld
         return logq
 
     @torch.no_grad()
-    def sample(self, n, generator=None):
+    def sample(self, n, generator=None, ctx=None):
+        """ctx: optional (n, n_context) conditioning input, e.g. a sector encoding."""
         z = torch.rand(n, self.d, generator=generator)
         logq = torch.zeros(n)
         for layer in reversed(self.layers):
-            z, ld = layer.sample_pass(z)
+            z, ld = layer.sample_pass(z, ctx)
             logq = logq + ld
         return z, logq
 
