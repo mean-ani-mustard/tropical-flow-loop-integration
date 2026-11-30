@@ -105,6 +105,22 @@ class Flow(nn.Module):
         return z, logq
 
 
+def weight_stats(w):
+    """|w|^2 (detached, for the variance gradient), mean and relative sd per sample.
+    Works for real and complex weights: for complex ones Var(w) = E|w - I|^2, so the
+    same loss drives q towards |f|."""
+    w2 = (w.abs() ** 2).detach()
+    mean = w.mean()
+    sd = torch.sqrt(((w - mean).abs() ** 2).mean())
+    rel = (sd / mean.abs()).item() if mean.abs() > 0 else math.inf
+    return w2, mean, rel
+
+
+def fmt_est(mean):
+    mean = complex(mean.item()) if hasattr(mean, "item") else complex(mean)
+    return f"{mean.real:+.6f}" if mean.imag == 0 else f"{mean.real:+.6f}{mean.imag:+.6f}i"
+
+
 def train_flow(f, d, epochs=300, batch=4096, lr=3e-3, seed=0, log_every=50, **flow_kw):
     """Train a flow to minimise Var(f/q). Returns the flow and a training history."""
     torch.manual_seed(seed)
@@ -117,17 +133,15 @@ def train_flow(f, d, epochs=300, batch=4096, lr=3e-3, seed=0, log_every=50, **fl
         x, logq_s = flow.sample(batch, generator=gen)
         fx = torch.from_numpy(f(x.numpy()))
         w = fx / torch.exp(logq_s)
-        w2 = (w**2).detach()
+        w2, mean, rel_sd = weight_stats(w)
         loss = -(w2 * flow.log_q(x)).mean() / w2.mean()  # variance gradient, scale-free
         opt.zero_grad()
         loss.backward()
         opt.step()
         sched.step()
-        mean = w.mean().item()
-        rel_sd = (w.std() / abs(mean)).item() if mean != 0 else math.inf
-        history.append(dict(epoch=ep, estimate=mean, rel_sd_per_sample=rel_sd))
+        history.append(dict(epoch=ep, estimate=fmt_est(mean), rel_sd_per_sample=rel_sd))
         if log_every and (ep % log_every == 0 or ep == epochs - 1):
-            print(f"    epoch {ep:4d}  est {mean:+.6f}  rel sd/sample {rel_sd:8.3f}  ({time.time() - t0:5.1f}s)")
+            print(f"    epoch {ep:4d}  est {fmt_est(mean)}  rel sd/sample {rel_sd:8.3f}  ({time.time() - t0:5.1f}s)")
     return flow, history
 
 
