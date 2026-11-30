@@ -109,6 +109,26 @@ def build(res):
         f"   - Largest pull among the flow and tropical methods in this run: {signed(lc[worst]['pull'])}σ "
         f"({LABELS[worst[1]].lower()}, {worst[0]}); the full hybrid's pulls are all within "
         f"{max(abs(lc[nm, 'full-hyb']['pull']) for nm in dict.fromkeys(r['integrand'] for r in lt)):.1f}σ."])
+    ab = res.get("minkowski_above_threshold", [])
+    if ab:
+        names, methods, ac = grid(ab)
+        cp = lambda r: f"{signed(r['pull'])}, {signed(r['pull_im'])}i"
+        head = ["Integrand (dims)"] + [LABELS[x] for x in methods] + ["Pulls (re, im), Flow", "Pulls (re, im), Full hybrid"]
+        out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for nm in names:
+            sds = {x: ac[nm, x]["rel_sd_per_sample"] for x in methods}
+            best = min(sds, key=sds.get)
+            vals = [f"**{fmt(sds[x])}**" if x == best else fmt(sds[x]) for x in methods]
+            out.append(f"| {nm} ({dim('ltd', nm)}D) | " + " | ".join(vals) + f" | {cp(ac[nm, 'flow'])} | {cp(ac[nm, 'full-hyb'])} |")
+        blocks["above-table"] = "\n".join(out)
+        g = lambda nm, x: (ac[nm, x]["rel_sd_per_sample"] / ac[nm, "full-hyb"]["rel_sd_per_sample"]) ** 2
+        worst = max((abs(ac[k][p]), k, p) for k in ac for p in ("pull", "pull_im"))
+        blocks["above-findings"] = "\n".join([
+            "   - Fewer samples than the plain flow: " + ", ".join(f"{nm} {g(nm, 'flow'):.1f}×" for nm in names) + ".",
+            "   - Fewer than momentum tropical sampling: " + ", ".join(f"{nm} {g(nm, 'momtrop'):.1f}×" for nm in names) + ".",
+            "   - Fewer than the momentum sector hybrid: " + ", ".join(f"{nm} {g(nm, 'mom-sector'):.1f}×" for nm in names) + ".",
+            f"   - Largest pull of any method in this run: {signed(ac[worst[1]][worst[2]])}σ "
+            f"({LABELS[worst[1][1]].lower()}, {worst[1][0]}, {'real' if worst[2] == 'pull' else 'imaginary'} part)."])
     return blocks
 
 

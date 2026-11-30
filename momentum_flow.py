@@ -30,7 +30,7 @@ import torch
 from scipy.special import gammaincinv, ndtri
 from torch import nn
 
-from flow import Flow
+from flow import Flow, fmt_est, weight_stats
 from sector_flow import SectorTable
 
 torch.set_default_dtype(torch.float64)
@@ -91,15 +91,14 @@ def train_full_hybrid(momentum_tropical, epochs=300, batch=4096, lr=3e-3, seed=0
     t0 = time.time()
     for ep in range(epochs):
         sect, rho, u, w = model.weights_batch(batch, gen)
-        w2 = (w**2).detach()
+        w2, mean, rel = weight_stats(w)
         loss = -(w2 * model.log_q(sect, rho, u)).mean() / w2.mean()
         opt.zero_grad()
         loss.backward()
         opt.step()
         sched.step()
         if log_every and (ep % log_every == 0 or ep == epochs - 1):
-            m = w.mean().item()
-            print(f"    epoch {ep:4d}  est {m:+.6f}  rel sd/sample {(w.std() / abs(m)).item():8.3f}  ({time.time() - t0:5.1f}s)")
+            print(f"    epoch {ep:4d}  est {fmt_est(mean)}  rel sd/sample {rel:8.3f}  ({time.time() - t0:5.1f}s)")
     return model
 
 
