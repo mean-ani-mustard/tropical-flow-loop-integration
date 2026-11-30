@@ -16,7 +16,8 @@ LABELS = {"plain MC": "Plain MC", "VEGAS": "VEGAS", "flow": "Flow", "tropical": 
           "trop+VEGAS": "trop+VEGAS", "trop+flow": "trop+flow", "sector-hyb": "Sector hybrid",
           "momtrop": "Momentum tropical", "mom-sector": "Momentum sector hybrid",
           "full-hyb": "Full hybrid"}
-DIMS = {"param": {"triangle": 2, "kite": 4}, "mom": {"bubble": 4, "triangle": 4, "kite": 8}}
+DIMS = {"param": {"triangle": 2, "kite": 4}, "mom": {"bubble": 4, "triangle": 4, "kite": 8},
+        "ltd": {"triangle": 3, "kite": 6}}
 
 
 def fmt(x):
@@ -71,7 +72,7 @@ def build(res):
         f"   - VEGAS's error bars are unreliable in 8D: in this run its kite estimates are "
         f"{abs(mc['kite_m1', 'VEGAS']['pull']):.1f}σ (massive) and {abs(mc['kite_massless', 'VEGAS']['pull']):.1f}σ "
         f"(massless) {'low' if mc['kite_m1', 'VEGAS']['pull'] < 0 else 'off'}. The size changes from run to run "
-        f"(between 2σ and 7σ in the runs so far), since its adaptation is not seeded.\n"
+        f"(between 1.8σ and 7σ in the runs so far), since its adaptation is not seeded.\n"
         f"   - In momentum space the flow's gain over VEGAS shrinks with dimension: "
         f"{min(one):.1f}–{max(one):.1f}× in samples at one loop, {min(two):.1f}–{max(two):.1f}× at two loops.")
     try:
@@ -91,6 +92,23 @@ def build(res):
         rows.append(f"| {nm} ({dim('mom', nm)}D), {graph} | " + " | ".join(cell[k] for k in vals)
                     + f" | {signed(c['full-hyb']['pull'])} |")
     blocks["mismatch-table"] = "\n".join(rows)
+    lt = res["minkowski_ltd"]
+    _, _, lc = grid(lt)
+    blocks["ltd-table"] = sd_table(lt, "ltd", pull_methods=("flow", "full-hyb"))
+    gain = lambda nm, a, b: (lc[nm, a]["rel_sd_per_sample"] / lc[nm, b]["rel_sd_per_sample"]) ** 2
+    worst = max(((nm, m) for (nm, m) in lc if m in ("flow", "momtrop", "mom-sector", "full-hyb")),
+                key=lambda key: abs(lc[key]["pull"]))
+    blocks["ltd-findings"] = "\n".join([
+        "   - Fewer samples than the plain flow for the same precision: "
+        + ", ".join(f"{nm} {gain(nm, 'flow', 'full-hyb'):.1f}×" for nm in dict.fromkeys(r["integrand"] for r in lt)) + ".",
+        "   - Fewer than momentum tropical sampling with the fixed momentum step: "
+        + ", ".join(f"{nm} {gain(nm, 'momtrop', 'full-hyb'):.0f}×" for nm in dict.fromkeys(r["integrand"] for r in lt)) + ".",
+        f"   - Unweighting efficiency of the full hybrid: "
+        + ", ".join(f"{100 * lc[nm, 'full-hyb']['unweighting_eff']:.2g}%" for nm in dict.fromkeys(r["integrand"] for r in lt))
+        + f" (plain flow: " + ", ".join(f"{100 * lc[nm, 'flow']['unweighting_eff']:.2g}%" for nm in dict.fromkeys(r["integrand"] for r in lt)) + ").",
+        f"   - Largest pull among the flow and tropical methods in this run: {signed(lc[worst]['pull'])}σ "
+        f"({LABELS[worst[1]].lower()}, {worst[0]}); the full hybrid's pulls are all within "
+        f"{max(abs(lc[nm, 'full-hyb']['pull']) for nm in dict.fromkeys(r['integrand'] for r in lt)):.1f}σ."])
     return blocks
 
 

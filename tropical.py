@@ -2,7 +2,7 @@
 
 Implements the algorithm of M. Borinsky, "Tropical Monte Carlo quadrature for
 Feynman integrals" (arXiv:2008.12310) for scalar integrals with Euclidean
-kinematics, propagator powers nu_e > 0 and D = 4:
+kinematics, propagator powers nu_e > 0 and D = 4 (any D via `dim`):
 
     int prod_i d^4k_i/pi^2  prod_e 1/(p_e^2 + m_e^2)^nu_e
         = Gamma(w)/prod Gamma(nu_e) int_{P^{n-1}} Omega prod a_e^(nu_e-1) U^(w-D/2) F^(-w),
@@ -39,40 +39,47 @@ class ParametricIntegral:
     propagator momentum; m: masses (scalar or length n); nu: propagator powers.
     """
 
-    def __init__(self, M, c, m=0.0, nu=1.0):
+    def __init__(self, M, c, m=0.0, nu=1.0, dim=D, metric=None, allow_signed=False):
+        """dim: spacetime dimension (3 for the spatial integrals of ltd.py).
+        metric: signs used in the external-momentum products c_e.c_f, default all +1.
+        Minkowski kinematics continued to Euclidean loop momenta use (-1, 1, 1, 1):
+        then D_e = -(q_e^2 - m_e^2) and F has signed coefficients, which is fine for
+        evaluating f below threshold (allow_signed=True) but not for tropical sampling."""
         M = np.atleast_2d(np.asarray(M, int))
         c = np.asarray(c, float)
         self.n, self.L = M.shape
+        self.D = dim
+        self.metric = np.ones(dim) if metric is None else np.asarray(metric, float)
+        self.allow_signed = allow_signed
         self.nu = np.asarray(nu, float) * np.ones(self.n)
-        self.w = float(self.nu.sum()) - self.L * D // 2
+        self.w = float(self.nu.sum()) - self.L * dim / 2
         if self.w <= 0:
-            raise ValueError(f"not finite in D=4: superficial degree w = {self.w}")
+            raise ValueError(f"not finite in D={dim}: superficial degree w = {self.w}")
         m2 = np.asarray(m, float) ** 2 * np.ones(self.n)
         self.M, self.c, self.m2 = M, c, m2
         self.prefactor = gamma(self.w) / prod(gamma(v) for v in self.nu)
         a = sp.symbols(f"a0:{self.n}", positive=True)
         A = sp.zeros(self.L, self.L)
-        Bmu = [sp.zeros(self.L, 1) for _ in range(D)]
+        Bmu = [sp.zeros(self.L, 1) for _ in range(dim)]
         C = 0
         for e in range(self.n):
             Me = sp.Matrix(M[e])
             A += a[e] * Me * Me.T
-            for mu in range(D):
+            for mu in range(dim):
                 Bmu[mu] += a[e] * sp.nsimplify(c[e, mu]) * Me
-            C += a[e] * sp.nsimplify(float(np.dot(c[e], c[e]) + m2[e]))
+            C += a[e] * sp.nsimplify(float(np.dot(c[e] * self.metric, c[e]) + m2[e]))
         U = sp.expand(A.det())
         adj = A.adjugate()
-        F = sp.expand(U * C - sum((B.T * adj * B)[0, 0] for B in Bmu))
+        F = sp.expand(U * C - sum(s * (B.T * adj * B)[0, 0] for s, B in zip(self.metric, Bmu)))
         self.U_poly, self.F_poly = self._monomials(U, a), self._monomials(F, a)
 
-    @staticmethod
-    def _monomials(expr, a):
+    def _monomials(self, expr, a):
         terms = sp.Poly(expr, *a).terms()
         V = np.array([t[0] for t in terms], int)
         coef = np.array([float(t[1]) for t in terms])
-        if np.any(coef < -1e-12 * np.abs(coef).max()):
+        if not self.allow_signed and np.any(coef < -1e-12 * np.abs(coef).max()):
             raise ValueError("negative coefficient: kinematics not Euclidean")
-        keep = coef > 1e-12 * coef.max()
+        keep = np.abs(coef) > 1e-12 * np.abs(coef).max()
         return V[keep], coef[keep]
 
     @staticmethod
@@ -86,28 +93,28 @@ class ParametricIntegral:
 
     def f(self, a):
         """Projective integrand, homogeneous of degree -n:
-        Gamma(w)/prod Gamma(nu) prod a^(nu-1) U^(w-2) F^(-w)."""
+        Gamma(w)/prod Gamma(nu) prod a^(nu-1) U^(w-D/2) F^(-w)."""
         la = np.log(a)
         return (self.prefactor * np.exp(la @ (self.nu - 1))
-                * self._eval(self.U_poly, la) ** (self.w - 2) * self._eval(self.F_poly, la) ** (-self.w))
+                * self._eval(self.U_poly, la) ** (self.w - self.D / 2) * self._eval(self.F_poly, la) ** (-self.w))
 
     def f_trop(self, a):
         la = np.log(a)
         return (np.exp(la @ (self.nu - 1))
-                * self._eval_trop(self.U_poly, la) ** (self.w - 2) * self._eval_trop(self.F_poly, la) ** (-self.w))
+                * self._eval_trop(self.U_poly, la) ** (self.w - self.D / 2) * self._eval_trop(self.F_poly, la) ** (-self.w))
 
     def U_F(self, a):
         la = np.log(a)
         return self._eval(self.U_poly, la), self._eval(self.F_poly, la)
 
     def propagators(self, k):
-        """D_e = p_e^2 + m_e^2 for loop momenta k of shape (N, L, 4)."""
+        """D_e = p_e^2 + m_e^2 for loop momenta k of shape (N, L, D)."""
         p = np.einsum("ei,niu->neu", self.M, k) + self.c[None]
         return np.sum(p * p, axis=-1) + self.m2
 
     def sample_momenta(self, lam, rng=None, z=None):
-        """Draw k ~ exp(-sum_e lam_e D_e(k)), a Gaussian; returns (N, L, 4).
-        Pass z (N, L, 4) to use given standard-normal variables instead of rng."""
+        """Draw k ~ exp(-sum_e lam_e D_e(k)), a Gaussian; returns (N, L, D).
+        Pass z (N, L, D) to use given standard-normal variables instead of rng."""
         A = np.einsum("ei,ne,ej->nij", self.M, lam, self.M)
         B = np.einsum("ei,ne,eu->niu", self.M, lam, self.c)
         k0 = -np.linalg.solve(A, B)
@@ -154,7 +161,9 @@ class TropicalSampler:
         def z(poly, B):  # max over monomials of the degree in the variables of B
             return 0 if B == 0 else int(np.max(poly[0][:, members(B)].sum(axis=1)))
 
-        a_exp, b_exp = graph.w - D // 2, -graph.w  # f^tr = U^a F^b
+        if graph.allow_signed:
+            raise ValueError("tropical sampling needs Euclidean kinematics (positive coefficients)")
+        a_exp, b_exp = graph.w - graph.D / 2, -graph.w  # f^tr = U^a F^b
         zU_full, zF_full = z(graph.U_poly, full), z(graph.F_poly, full)
         self.omega = {}
         for B in range(1, full):
