@@ -49,7 +49,7 @@ class Integrand:
 
     def __call__(self, x):
         k, jac = cube_to_momentum(np.asarray(x, dtype=np.float64), self.scale)
-        return self.momentum_integrand(k) * jac / np.pi ** (self.dim // 2)
+        return self.momentum_integrand(k) * jac / np.pi ** (self.dim / 2)
 
 
 # --- 1. UV-subtracted massive bubble ---------------------------------------------

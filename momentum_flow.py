@@ -9,7 +9,7 @@ get a second flow:
     sigma ~ P(sigma)                          learnable categorical (init: tropical)
     rho   ~ q1(rho | sigma)                   flow on [0,1]^(n-1)
     a     = A_sigma(rho)
-    (u_r, u_k) ~ q2(. | sigma, rho)           flow on [0,1]^(1+4L)
+    (u_r, u_k) ~ q2(. | sigma, rho)           flow on [0,1]^(1+DL)
     r     = Gamma^-1(u_r; w) * U(a)/F(a)      inverse CDF of the tropical radial law
     k     = k0(r a) + chol(r a) Phi^-1(u_k)   inverse CDF of the Gaussian
 
@@ -46,7 +46,8 @@ class FullHybrid(nn.Module):
         self.logits = nn.Parameter(torch.from_numpy(np.log(self.table.P_trop)).clone())
         self.register_buffer("ctx", torch.from_numpy(self.table.context))
         self.flow1 = Flow(self.n - 1, n_context=self.n**2, **flow_kw)
-        self.flow2 = Flow(1 + 4 * self.L, n_context=self.n**2 + self.n - 1, **flow_kw)
+        self.D = g.D
+        self.flow2 = Flow(1 + g.D * self.L, n_context=self.n**2 + self.n - 1, **flow_kw)
 
     def _ctx2(self, sect, rho):
         return torch.cat([self.ctx[sect], rho], dim=1)
@@ -70,7 +71,7 @@ class FullHybrid(nn.Module):
         U, F = g.U_F(a)
         u = np.clip(u, 1e-15, 1 - 1e-15)
         r = gammaincinv(g.w, u[:, 0]) * U / F
-        z = ndtri(u[:, 1:]).reshape(len(a), self.L, 4)
+        z = ndtri(u[:, 1:]).reshape(len(a), self.L, self.D)
         k = g.sample_momenta(r[:, None] * a, z=z)
         Nk = self.mt.g(k.reshape(len(a), -1)) * np.exp(np.log(g.propagators(k)) @ g.nu)
         return Nk * g.f(a) * ts.I_trop / g.f_trop(a) * tab.P_trop[sect]

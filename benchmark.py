@@ -24,6 +24,7 @@ from tropical import TropicalSampler
 from sector_flow import MomentumSectorTable, sector_hybrid_weights, train_sector_hybrid
 from momtrop import MomentumTropical, bubble_sampling_graph
 from momentum_flow import full_hybrid_weights, train_full_hybrid
+from ltd import all_ltd_integrands
 
 
 def summarize(method, w, ref, n_train, seconds):
@@ -85,6 +86,37 @@ def uv_scaling_check():
     return rows
 
 
+def momentum_methods(it, n, seed, epochs, vegas_iters):
+    """All momentum-space samplers on one integrand; returns result rows."""
+    rows = []
+    add = lambda method, w, nt, s: rows.append(dict(integrand=it.name, reference=it.reference,
+                                                    **summarize(method, w, it.reference, nt, s)))
+    print(f"\n== {it.name}: {it.description}\n   reference = {it.reference:.10f}")
+    add("plain MC", *run_plain(it, it.dim, n, seed))
+    add("VEGAS", *run_vegas(it, it.dim, n, seed, train_iters=vegas_iters))
+    print("   training flow:")
+    add("flow", *run_flow(it, it.dim, n, seed, epochs=epochs)[:3])
+    # momentum-space tropical sampling and its hybrids, given a sampling graph: the
+    # integrand's own graph for scalar integrals, bubble propagators^1.25 for the bubble,
+    # the D = 3 graph with propagators E_e^2 for the Minkowski integrands
+    graph = it.meta["graph"]() if "graph" in it.meta else bubble_sampling_graph()
+    mt = MomentumTropical(graph, it.momentum_integrand)
+    t0 = time.time()
+    add("momtrop", mt.weights(n, seed=seed), 0, time.time() - t0)
+    print("   training momentum sector hybrid:")
+    t0 = time.time()
+    model = train_sector_hybrid(table=MomentumSectorTable(mt), epochs=epochs, seed=seed)
+    add("mom-sector", sector_hybrid_weights(model, n, seed=seed + 1), epochs * 4096, time.time() - t0)
+    print("   training full hybrid:")
+    t0 = time.time()
+    model = train_full_hybrid(mt, epochs=epochs, seed=seed)
+    add("full-hyb", full_hybrid_weights(model, n, seed=seed + 1), epochs * 4096, time.time() - t0)
+    for r in rows:
+        print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
+              f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="small budgets for a smoke test")
@@ -100,39 +132,9 @@ def main():
     for r in scaling:
         print(f"  |k| = {r['k']:8.0e}   subtracted {r['subtracted']:.3e}   unsubtracted {r['unsubtracted']:.3e}")
 
-    results = []
-    for it in I.all_integrands():
-        print(f"\n== {it.name}: {it.description}\n   reference = {it.reference:.10f}")
-        w, nt, s = run_plain(it, it.dim, n, args.seed)
-        results.append(dict(integrand=it.name, reference=it.reference, **summarize("plain MC", w, it.reference, nt, s)))
-        w, nt, s = run_vegas(it, it.dim, n, args.seed, train_iters=vegas_iters)
-        results.append(dict(integrand=it.name, reference=it.reference, **summarize("VEGAS", w, it.reference, nt, s)))
-        print("   training flow:")
-        w, nt, s, _ = run_flow(it, it.dim, n, args.seed, epochs=epochs)
-        results.append(dict(integrand=it.name, reference=it.reference, **summarize("flow", w, it.reference, nt, s)))
-        # momentum-space tropical sampling and its sector hybrid, given a sampling graph:
-        # the integrand's own graph for scalar integrals, bubble propagators^1.25 for the bubble
-        graph = it.meta["graph"]() if "graph" in it.meta else bubble_sampling_graph()
-        mt = MomentumTropical(graph, it.momentum_integrand)
-        t0 = time.time()
-        w = mt.weights(n, seed=args.seed)
-        results.append(dict(integrand=it.name, reference=it.reference,
-                            **summarize("momtrop", w, it.reference, 0, time.time() - t0)))
-        print("   training momentum sector hybrid:")
-        t0 = time.time()
-        model = train_sector_hybrid(table=MomentumSectorTable(mt), epochs=epochs, seed=args.seed)
-        w = sector_hybrid_weights(model, n, seed=args.seed + 1)
-        results.append(dict(integrand=it.name, reference=it.reference,
-                            **summarize("mom-sector", w, it.reference, epochs * 4096, time.time() - t0)))
-        print("   training full hybrid:")
-        t0 = time.time()
-        model = train_full_hybrid(mt, epochs=epochs, seed=args.seed)
-        w = full_hybrid_weights(model, n, seed=args.seed + 1)
-        results.append(dict(integrand=it.name, reference=it.reference,
-                            **summarize("full-hyb", w, it.reference, epochs * 4096, time.time() - t0)))
-        for r in results[-6:]:
-            print(f"   {r['method']:10s} {r['estimate']:+.6f} +- {r['error']:.1e}  pull {r['pull']:+5.2f}  "
-                  f"rel sd/sample {r['rel_sd_per_sample']:8.3f}  unw.eff {r['unweighting_eff']:.4f}  {r['seconds']:6.1f}s")
+    results = [row for it in I.all_integrands() for row in momentum_methods(it, n, args.seed, epochs, vegas_iters)]
+    # Minkowski kinematics: the 3L-dimensional integrand left after the loop-energy integrals (ltd.py)
+    ltd_results = [row for it in all_ltd_integrands() for row in momentum_methods(it, n, args.seed, epochs, vegas_iters)]
 
     # Feynman-parameter space: all four samplers integrate the same function
     param_results = []
@@ -192,7 +194,7 @@ def main():
 
     out = "results_quick.json" if args.quick else "results.json"
     with open(out, "w") as fh:
-        json.dump(dict(n_eval=n, uv_scaling=scaling, momentum_space=results,
+        json.dump(dict(n_eval=n, uv_scaling=scaling, momentum_space=results, minkowski_ltd=ltd_results,
                        feynman_parameter_space=param_results), fh, indent=2)
     print(f"\nwrote {out}")
 
